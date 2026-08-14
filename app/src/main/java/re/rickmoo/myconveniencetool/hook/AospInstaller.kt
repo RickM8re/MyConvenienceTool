@@ -5,6 +5,8 @@ import android.util.Log
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
+import re.rickmoo.myconveniencetool.compose.KEY_AOSP_INSTALLER_ENABLED
+import re.rickmoo.myconveniencetool.compose.PREFS_GROUP
 import java.lang.reflect.Method
 
 
@@ -12,6 +14,16 @@ import java.lang.reflect.Method
 class AospInstaller : XposedModule() {
 
     override fun onSystemServerStarting(param: SystemServerStartingParam) {
+        val enabled = try {
+            getRemotePreferences(PREFS_GROUP).getBoolean(KEY_AOSP_INSTALLER_ENABLED, true)
+        } catch (_: Exception) {
+            true
+        }
+        if (!enabled) {
+            Log.i(TAG, "AospInstaller is disabled, skipping hooks")
+            return
+        }
+
         try {
             hookPackageManagerServiceImpl(param.classLoader)
         } catch (t: Throwable) {
