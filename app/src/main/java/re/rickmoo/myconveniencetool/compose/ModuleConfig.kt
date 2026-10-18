@@ -113,7 +113,7 @@ fun ModuleConfigScreen(xposedService: XposedService?, modifier: Modifier = Modif
 
         ModuleCard(
             title = "VPN Network Speed Fix",
-            description = "解决开启vpn的情况下小米设备的网速显示不准的问题，设置完成后重启SystemUI",
+            description = "解决开启vpn的情况下小米设备的网速显示不准的问题，设置完成后重启SystemUI, 流量统计刷新时间最低为1秒",
             icon = Icons.Default.Speed,
             checked = vpnSpeedFixEnabled,
             enabled = isConnected,
@@ -173,7 +173,7 @@ fun ModuleConfigScreen(xposedService: XposedService?, modifier: Modifier = Modif
                     label = { Text("刷新间隔") },
                     suffix = { Text("ms") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    supportingText = { Text("建议 1000 ~ 2000 ms") }
+                    supportingText = { Text("> 1000 ms") }
                 )
             }
         }

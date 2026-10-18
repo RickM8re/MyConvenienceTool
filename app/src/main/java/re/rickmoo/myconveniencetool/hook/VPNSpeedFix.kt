@@ -36,7 +36,6 @@ class VPNSpeedFixHooker : XposedModule() {
             val excludeInterface =
                 remotePreferences.getStringSet(VPN_SPEED_FIX_EXCLUDE_INTERFACES, emptySet()) ?: emptySet()
 
-            // 兼容 Long / Int 读取，防止 ClassCastException 导致后续 Hook 静默中断
             val refreshRate =
                 remotePreferences.getLong(VPN_SPEED_FIX_REFRESH_MS, 2000L)
 
@@ -97,7 +96,8 @@ class VPNSpeedFixHooker : XposedModule() {
         }.getOrNull()
 
         val handleMessageMethod = targetClass.getDeclaredMethod("handleMessage", Message::class.java)
-        val delayMillis = refreshRate.coerceAtLeast(500L)
+        // TrafficStats 计数器跳变粒度约 1s，刷新过快会出现「0 / 有值」交替闪烁
+        val delayMillis = refreshRate.coerceAtLeast(1000L)
 
         hook(handleMessageMethod).intercept { chain ->
             val message = chain.getArg(0) as? Message ?: return@intercept chain.proceed()
