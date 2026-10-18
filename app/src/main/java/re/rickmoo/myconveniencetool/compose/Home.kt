@@ -8,12 +8,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,6 +28,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.libxposed.service.XposedService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // 柔和的绿色/红色背景
 private val ConnectedBg = Color(0xFFDFF5E3)     // 淡绿
@@ -64,6 +74,9 @@ fun HomeScreen(xposedService: XposedService?, modifier: Modifier = Modifier) {
                 scope = scope
             )
         }
+
+        // 强行停止 SystemUI，便于重新加载 Hook
+        StopSystemUiButton()
     }
 }
 
@@ -191,5 +204,96 @@ private fun InfoRow(label: String, value: String, modifier: Modifier = Modifier)
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium
         )
+    }
+}
+
+/**
+ * 以 root 权限执行命令。
+ *
+ * 返回 stdout + stderr 合并后的文本。注意 stderr 通过 [ProcessBuilder.redirectErrorStream]
+ * 合并进 stdout，避免只读 stdout 而丢掉 su 的报错信息。
+ */
+private suspend fun runAsRoot(command: String): Result<String> = withContext(Dispatchers.IO) {
+    runCatching {
+        val process = ProcessBuilder("su", "-c", command)
+            .redirectErrorStream(true)
+            .start()
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        val exitCode = process.waitFor()
+        val text = output.trim()
+        if (exitCode == 0) {
+            text
+        } else {
+            throw RuntimeException("exit=$exitCode ${text.ifEmpty { "(no output)" }}")
+        }
+    }
+}
+
+@Composable
+private fun StopSystemUiButton(modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    // null = 未执行过；其余为结果提示
+    var statusText by remember { mutableStateOf<String?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
+    var isRunning by remember { mutableStateOf(false) }
+
+    ElevatedCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "SystemUI",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    if (isRunning) return@Button
+                    isRunning = true
+                    statusText = "正在执行…"
+                    statusIsError = false
+                    scope.launch {
+                        // pkill -f 匹配完整 cmdline，不受 comm 15 字符截断影响；
+                        // [.] 写法是为了让 pattern 不匹配到 su/sh 自身的命令行，避免自杀
+                        runAsRoot("pkill -9 -f 'com[.]android[.]systemui'")
+                            .onSuccess { msg ->
+                                statusText = msg.ifEmpty { "SystemUI 已停止" }
+                                statusIsError = false
+                            }
+                            .onFailure { e ->
+                                statusText = e.message ?: e.toString()
+                                statusIsError = true
+                            }
+                        isRunning = false
+                    }
+                },
+                enabled = !isRunning,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Stop,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "强行停止 SystemUI")
+            }
+            statusText?.let { msg ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (statusIsError) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+        }
     }
 }
